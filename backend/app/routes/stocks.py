@@ -1,7 +1,16 @@
 from fastapi import APIRouter, HTTPException, Query
 from typing import Optional, List
 from app.services.stock_service import StockService
+from app.services.cache_service import cache
 from app.models.schemas import StockInfo, StockHistory, StockSearch, StockMetrics
+
+# Optional ML recommendation service
+try:
+    from app.services.recommendation_service import MLRecommendationService
+    recommendation_service = MLRecommendationService()
+except Exception as e:
+    print(f"Warning: ML recommendation service not available: {e}")
+    recommendation_service = None
 
 router = APIRouter()
 stock_service = StockService()
@@ -76,17 +85,81 @@ async def get_stock_metrics(symbol: str):
 @router.get("/stocks/{symbol}/recommendations")
 async def get_stock_recommendations(symbol: str):
     """
-    Get AI-powered recommendations for a stock
-    Note: This is a placeholder. Will be implemented with your recommendation algorithm later
+    Get ML-powered buy/sell/hold recommendations for a stock
+    Based on technical indicators: RSI, MACD, Bollinger Bands, Moving Averages
     """
-    return {
-        "symbol": symbol.upper(),
-        "recommendation": "HOLD",
-        "confidence": 0.75,
-        "reasons": [
-            "Strong fundamentals",
-            "Positive market sentiment",
-            "Good historical performance"
-        ],
-        "note": "Recommendation algorithm will be integrated soon"
-    }
+    try:
+        if recommendation_service is None:
+            return {
+                "symbol": symbol.upper(),
+                "recommendation": "HOLD",
+                "confidence": 0.5,
+                "reason": "ML service unavailable - please check backend logs",
+                "signals": {}
+            }
+        
+        recommendation = recommendation_service.generate_recommendation(symbol.upper())
+        
+        if 'error' in recommendation:
+            # Try to get basic stock info even if recommendation fails
+            try:
+                stock_info = stock_service.get_stock_info(symbol)
+                return {
+                    "symbol": symbol.upper(),
+                    "recommendation": "HOLD",
+                    "confidence": 0.5,
+                    "price": stock_info.get('currentPrice', 0),
+                    "signal_breakdown": {},
+                    "note": "Limited data available for detailed analysis"
+                }
+            except:
+                raise HTTPException(status_code=404, detail=f"Could not analyze {symbol}")
+        
+        return recommendation
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error generating recommendations: {str(e)}")
+
+@router.get("/recommendations/top")
+async def get_top_recommendations(
+    limit: int = Query(5, ge=1, le=20, description="Number of recommendations to return")
+):
+    """
+    Get top recommendations from popular stocks
+    Returns stocks with highest confidence signals
+    """
+    try:
+        # Cache the top recommendations to avoid re-analyzing many tickers on each page load
+        cache_key = f"top_recommendations:{limit}"
+        cached = cache.get(cache_key)
+        if cached:
+            return cached
+
+        if recommendation_service is None:
+            return {
+                "recommendations": [],
+                "count": 0,
+                "analyzed_stocks": 0,
+                "message": "ML service unavailable - please check backend logs"
+            }
+        
+        # Use popular stocks for recommendations
+        popular_tickers = ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'META', 'NVDA', 
+                          'JPM', 'V', 'MA', 'WMT', 'PG', 'JNJ', 'BAC', 'HD']
+        
+        # Get all recommendations (not just BUY) sorted by confidence
+        recommendations = recommendation_service.recommend_multiple(
+            tickers=popular_tickers,
+            limit=limit
+        )
+        result = {
+            "recommendations": recommendations,
+            "count": len(recommendations),
+            "analyzed_stocks": len(popular_tickers)
+        }
+        # Cache for 15 minutes
+        cache.set(cache_key, result, ttl_seconds=900)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error generating top recommendations: {str(e)}")
