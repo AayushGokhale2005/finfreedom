@@ -19,13 +19,13 @@ export default function Navbar() {
   };
 
   return (
-    <nav className="bg-white shadow-md">
+    <nav className="bg-gray-900 border-b border-gray-800 shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16">
           <div className="flex items-center">
             <Link href={user ? '/dashboard' : '/'} className="flex items-center gap-2">
-              <FaChartLine className="text-blue-600 text-2xl" />
-              <span className="text-xl font-bold text-gray-900">FinFreedom</span>
+              <FaChartLine className="text-blue-400 text-2xl" />
+              <span className="text-xl font-bold text-white">FinFreedom</span>
             </Link>
           </div>
 
@@ -34,12 +34,12 @@ export default function Navbar() {
               <>
                 <Link
                   href="/dashboard"
-                  className="text-gray-700 hover:text-blue-600 font-medium transition"
+                  className="text-gray-300 hover:text-blue-400 font-medium transition"
                 >
                   Dashboard
                 </Link>
-                <div className="flex items-center gap-2 text-gray-700">
-                  <FaUser className="text-blue-600" />
+                <div className="flex items-center gap-2 text-gray-300">
+                  <FaUser className="text-blue-400" />
                   <span className="text-sm">{user.email}</span>
                 </div>
                 <button
@@ -54,7 +54,7 @@ export default function Navbar() {
               <>
                 <Link
                   href="/login"
-                  className="text-gray-700 hover:text-blue-600 font-medium transition"
+                  className="text-gray-300 hover:text-blue-400 font-medium transition"
                 >
                   Login
                 </Link>
