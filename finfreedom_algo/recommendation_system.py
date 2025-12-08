@@ -20,7 +20,35 @@ class StockRecommendationSystem:
     
     def get_latest_data(self, ticker: str):
         '''
-        Get the latest row of data for a ticker
+        Get the latest row of data for a ticker - LIVE from Yahoo Finance with CSV fallback
+        
+        :param ticker: Ticker symbol
+        :type ticker: str
+        :return: Latest row as Series or None if error
+        '''
+        try:
+            # Try to fetch live data from Yahoo Finance first
+            from live_data_service import LiveDataService
+            
+            live_service = LiveDataService()
+            live_data = live_service.get_live_price_and_data(ticker)
+            
+            if live_data is not None:
+                # Convert live data dict to pandas Series for compatibility
+                return pd.Series(live_data)
+            else:
+                # Fallback to CSV if live data fails
+                print(f"⚠ Could not fetch live data for {ticker}, using CSV fallback")
+                return self._get_csv_data(ticker)
+                
+        except Exception as e:
+            print(f"✗ Error in get_latest_data for {ticker}: {str(e)}")
+            # Fallback to CSV on error
+            return self._get_csv_data(ticker)
+    
+    def _get_csv_data(self, ticker: str):
+        '''
+        Fallback method to get data from CSV file
         
         :param ticker: Ticker symbol
         :type ticker: str
@@ -41,7 +69,7 @@ class StockRecommendationSystem:
             
             return df.iloc[-1]  # Return latest row
         except Exception as e:
-            print(f"✗ Error loading data for {ticker}: {str(e)}")
+            print(f"✗ Error loading CSV data for {ticker}: {str(e)}")
             return None
     
     def analyze_rsi(self, rsi_value: float):
@@ -199,7 +227,8 @@ class StockRecommendationSystem:
             confidence = min(sell_score, 1.0)
         else:
             final_recommendation = 'HOLD'
-            confidence = 0.5
+            # More accurate confidence for HOLD: closer buy/sell scores = lower confidence
+            confidence = round(1 - abs(buy_score - sell_score), 3)
         
         return {
             'ticker': ticker,

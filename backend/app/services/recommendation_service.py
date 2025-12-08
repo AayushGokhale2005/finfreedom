@@ -44,7 +44,42 @@ class MLRecommendationService:
     
     def get_latest_data(self, ticker: str) -> Optional[pd.Series]:
         """
-        Get the latest row of data for a ticker
+        Get the latest row of data for a ticker - LIVE from Yahoo Finance with CSV fallback
+        
+        Args:
+            ticker: Ticker symbol
+            
+        Returns:
+            Latest row as Series or None if error
+        """
+        try:
+            # Try to fetch live data from Yahoo Finance first
+            import sys
+            live_data_path = os.path.join(FINFREEDOM_ALGO_PATH)
+            if live_data_path not in sys.path:
+                sys.path.insert(0, live_data_path)
+            
+            from live_data_service import LiveDataService
+            
+            live_service = LiveDataService()
+            live_data = live_service.get_live_price_and_data(ticker)
+            
+            if live_data is not None:
+                # Convert live data dict to pandas Series for compatibility
+                return pd.Series(live_data)
+            else:
+                # Fallback to CSV if live data fails
+                print(f"⚠ Could not fetch live data for {ticker}, using CSV fallback")
+                return self._get_csv_data(ticker)
+                
+        except Exception as e:
+            print(f"✗ Error in get_latest_data for {ticker}: {str(e)}")
+            # Fallback to CSV on error
+            return self._get_csv_data(ticker)
+    
+    def _get_csv_data(self, ticker: str) -> Optional[pd.Series]:
+        """
+        Fallback method to get data from CSV file
         
         Args:
             ticker: Ticker symbol
@@ -70,7 +105,7 @@ class MLRecommendationService:
             
             return df.iloc[-1]  # Return latest row
         except Exception as e:
-            print(f"Error loading data for {ticker}: {str(e)}")
+            print(f"Error loading CSV data for {ticker}: {str(e)}")
             return None
     
     def analyze_rsi(self, rsi_value: float) -> tuple:
@@ -230,13 +265,17 @@ class MLRecommendationService:
         # Determine final recommendation
         if buy_score > sell_score and buy_score > 0.4:
             final_recommendation = 'BUY'
-            confidence = min(buy_score, 1.0)
+            # Confidence: how much stronger BUY is than SELL
+            confidence = round(abs(buy_score - sell_score) / (buy_score + sell_score + 1e-6), 3)
         elif sell_score > buy_score and sell_score > 0.4:
             final_recommendation = 'SELL'
-            confidence = min(sell_score, 1.0)
+            # Confidence: how much stronger SELL is than BUY
+            confidence = round(abs(sell_score - buy_score) / (sell_score + buy_score + 1e-6), 3)
         else:
             final_recommendation = 'HOLD'
-            confidence = 0.5
+            # Confidence: lower if BUY/SELL are strong, higher if both are weak
+            hold_confidence = 1 - max(buy_score, sell_score)
+            confidence = round(max(hold_confidence, 0.3), 3)  # Ensure minimum 30% confidence for HOLD
         
         result = {
             'ticker': ticker,
