@@ -58,9 +58,16 @@ def detect_market_regime(df, sma_short=50, sma_long=200):
     """
     df = df.copy()
     
-    # Calculate SMAs
-    df['SMA_short'] = df['Close'].rolling(sma_short).mean()
-    df['SMA_long'] = df['Close'].rolling(sma_long).mean()
+    # Calculate SMAs if not already present
+    if 'SMA_50' not in df.columns:
+        df['SMA_short'] = df['Close'].rolling(sma_short).mean()
+    else:
+        df['SMA_short'] = df['SMA_50']
+    
+    if 'SMA_200' not in df.columns:
+        df['SMA_long'] = df['Close'].rolling(sma_long).mean()
+    else:
+        df['SMA_long'] = df['SMA_200']
     
     # Calculate ATR
     df['ATR'] = compute_ATR(df, 14)
@@ -69,13 +76,22 @@ def detect_market_regime(df, sma_short=50, sma_long=200):
     # Determine regime
     regimes = []
     for i in range(len(df)):
-        if pd.isna(df['SMA_short'].iloc[i]) or pd.isna(df['SMA_long'].iloc[i]):
-            regimes.append('UNKNOWN')
-        elif df['ATR'].iloc[i] < atr_threshold.iloc[i]:
+        # Use forward fill for missing SMA values if we have enough history
+        sma_short = df['SMA_short'].iloc[i]
+        sma_long = df['SMA_long'].iloc[i]
+        
+        if pd.isna(sma_short):
+            sma_short = df['SMA_short'].iloc[:i+1].dropna().iloc[-1] if len(df['SMA_short'].iloc[:i+1].dropna()) > 0 else None
+        if pd.isna(sma_long):
+            sma_long = df['SMA_long'].iloc[:i+1].dropna().iloc[-1] if len(df['SMA_long'].iloc[:i+1].dropna()) > 0 else None
+        
+        if sma_short is None or sma_long is None:
+            regimes.append('TRANSITION')
+        elif pd.notna(df['ATR'].iloc[i]) and df['ATR'].iloc[i] < atr_threshold.iloc[i]:
             regimes.append('SIDEWAYS')
-        elif df['SMA_short'].iloc[i] > df['SMA_long'].iloc[i] and df['Close'].iloc[i] > df['SMA_short'].iloc[i]:
+        elif sma_short > sma_long and df['Close'].iloc[i] > sma_short:
             regimes.append('BULL')
-        elif df['SMA_short'].iloc[i] < df['SMA_long'].iloc[i] and df['Close'].iloc[i] < df['SMA_short'].iloc[i]:
+        elif sma_short < sma_long and df['Close'].iloc[i] < sma_short:
             regimes.append('BEAR')
         else:
             regimes.append('TRANSITION')
@@ -144,22 +160,28 @@ class ProbabilisticPredictor:
         Generate trading signal based on probability thresholds
         
         Rules:
-        - P > 0.65: STRONG_BUY
-        - 0.55-0.65: BUY
-        - 0.45-0.55: NEUTRAL (ignore)
-        - 0.35-0.45: SELL
-        - < 0.35: STRONG_SELL
+        - P > 0.70: STRONG_BUY
+        - 0.60-0.70: BUY
+        - 0.52-0.60: HOLD (weak buy signal)
+        - 0.48-0.52: NEUTRAL (no action)
+        - 0.40-0.48: HOLD (weak sell signal)
+        - 0.30-0.40: SELL
+        - < 0.30: STRONG_SELL
         
         :param probability: Probability of gain (0-1)
         :return: Signal and confidence level
         """
-        if probability > 0.65:
+        if probability > 0.70:
             return 'STRONG_BUY', probability
-        elif probability > 0.55:
+        elif probability > 0.60:
             return 'BUY', probability
-        elif probability > 0.45:
+        elif probability > 0.52:
+            return 'HOLD', probability
+        elif probability > 0.48:
             return 'NEUTRAL', probability
-        elif probability > 0.35:
+        elif probability > 0.40:
+            return 'HOLD', probability
+        elif probability > 0.30:
             return 'SELL', probability
         else:
             return 'STRONG_SELL', probability
@@ -169,32 +191,37 @@ class ProbabilisticPredictor:
         Adjust trading signal based on market regime
         
         In Bull: More aggressive buying, avoid shorts
-        In Bear: More aggressive selling, avoid longs
+        In Bear: More conservative selling, avoid aggressive longs
         In Sideways: Only high-confidence trades
+        In Transition: Use base signal with caution
         
         :param probability: Probability of gain
-        :param regime: Market regime (BULL, BEAR, SIDEWAYS)
+        :param regime: Market regime (BULL, BEAR, SIDEWAYS, TRANSITION)
         :return: Adjusted signal
         """
         base_signal, conf = self.trading_signal(probability)
         
         if regime == 'BULL':
             # More aggressive in bull markets
-            if probability > 0.50:
-                return 'BUY', conf * 1.1
-            elif probability < 0.35:
-                return 'NEUTRAL', conf  # Avoid shorts in bull
+            if probability > 0.55:
+                return 'BUY', conf
+            elif probability > 0.48:
+                return 'HOLD', conf
+            elif probability < 0.30:
+                return 'HOLD', conf  # Avoid aggressive shorts in bull
             else:
-                return 'NEUTRAL', conf
+                return base_signal, conf
                 
         elif regime == 'BEAR':
-            # More aggressive in bear markets
-            if probability < 0.50:
-                return 'SELL', (1 - conf) * 1.1
-            elif probability > 0.65:
-                return 'NEUTRAL', conf  # Avoid longs in bear
+            # More conservative in bear markets
+            if probability < 0.45:
+                return 'SELL', conf
+            elif probability < 0.52:
+                return 'HOLD', conf
+            elif probability > 0.70:
+                return 'HOLD', conf  # Avoid aggressive longs in bear
             else:
-                return 'NEUTRAL', conf
+                return base_signal, conf
                 
         elif regime == 'SIDEWAYS':
             # Only trade high conviction in sideways

@@ -13,6 +13,7 @@ import joblib
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
+from sklearn.neural_network import MLPClassifier
 from sklearn.metrics import (
     classification_report, 
     confusion_matrix, 
@@ -317,6 +318,93 @@ class GradientBoostModel:
         print(f"✓ Gradient Boosting model loaded from {filepath}")
 
 
+class NeuralNetworkModel:
+    """Multi-Layer Perceptron (Neural Network) for sentiment prediction"""
+    
+    def __init__(self, hidden_layers=(100, 50, 25), learning_rate=0.001, max_iter=500):
+        """
+        :param hidden_layers: Tuple defining hidden layer sizes (default: 3 layers)
+        :param learning_rate: Learning rate for Adam optimizer
+        :param max_iter: Maximum number of training iterations
+        """
+        self.model = MLPClassifier(
+            hidden_layer_sizes=hidden_layers,
+            activation='relu',
+            solver='adam',
+            learning_rate_init=learning_rate,
+            max_iter=max_iter,
+            alpha=0.0001,  # L2 regularization
+            batch_size='auto',
+            early_stopping=True,
+            validation_fraction=0.1,
+            random_state=42,
+            verbose=False
+        )
+        
+    def train(self, X_train, y_train):
+        """Train Neural Network model"""
+        print("\n" + "="*60)
+        print("Training Neural Network Model (MLP)")
+        print("="*60)
+        print(f"Training samples: {len(X_train)}")
+        print(f"Feature count: {X_train.shape[1]}")
+        print(f"Architecture: {self.model.hidden_layer_sizes}")
+        
+        self.model.fit(X_train, y_train)
+        print(f"✓ Model trained successfully in {self.model.n_iter_} iterations")
+        
+    def evaluate(self, X_test, y_test):
+        """Evaluate Neural Network model"""
+        y_pred = self.model.predict(X_test)
+        y_pred_prob = self.model.predict_proba(X_test)[:, 1]
+        
+        accuracy = accuracy_score(y_test, y_pred)
+        precision = precision_score(y_test, y_pred, zero_division=0)
+        recall = recall_score(y_test, y_pred, zero_division=0)
+        f1 = f1_score(y_test, y_pred, zero_division=0)
+        roc_auc = roc_auc_score(y_test, y_pred_prob)
+        
+        print("\n" + "="*60)
+        print("Neural Network Model Evaluation")
+        print("="*60)
+        print(f"Accuracy:  {accuracy:.4f}")
+        print(f"Precision: {precision:.4f}")
+        print(f"Recall:    {recall:.4f}")
+        print(f"F1-Score:  {f1:.4f}")
+        print(f"ROC-AUC:   {roc_auc:.4f}")
+        print(f"\nClassification Report:\n{classification_report(y_test, y_pred)}")
+        print(f"\nConfusion Matrix:\n{confusion_matrix(y_test, y_pred)}")
+        
+        return {
+            'accuracy': accuracy,
+            'precision': precision,
+            'recall': recall,
+            'f1_score': f1,
+            'roc_auc': roc_auc,
+            'y_pred': y_pred,
+            'y_pred_prob': y_pred_prob
+        }
+    
+    def get_sentiment_probabilities(self, X):
+        """
+        Get probability-based sentiment predictions
+        Returns probabilities for both classes [negative, positive]
+        """
+        return self.model.predict_proba(X)
+    
+    def save(self, filepath: str):
+        """Save trained model"""
+        os.makedirs(os.path.dirname(filepath) if os.path.dirname(filepath) else '.', exist_ok=True)
+        joblib.dump(self.model, filepath)
+        print(f"✓ Neural Network model saved to {filepath}")
+    
+    def load(self, filepath: str):
+        """Load trained model"""
+        self.model = joblib.load(filepath)
+        print(f"✓ Neural Network model loaded from {filepath}")
+
+
+
 
 class MLPipeline:
     """Complete ML training pipeline using Scikit-Learn"""
@@ -325,8 +413,10 @@ class MLPipeline:
         self.preprocessor = DataPreprocessor(lookback_period, forecast_period, price_threshold)
         self.rf_model = None
         self.gb_model = None
+        self.nn_model = None
         self.rf_results = None
         self.gb_results = None
+        self.nn_results = None
         
     def train_on_ticker(self, tickers, test_size=0.2, val_size=0.1):
         """
@@ -361,8 +451,19 @@ class MLPipeline:
             
             print(f"\n✓ Loaded {len(df)} records for {ticker}")
             
+            # Skip if insufficient data
+            if len(df) < 100:
+                print(f"⚠ Skipping {ticker}: Insufficient data (need at least 100 records, got {len(df)})")
+                continue
+            
             # Prepare features
             X, y, current_features = self.preprocessor.prepare_features(df, use_lags=True, n_lags=3)
+            
+            # Validate features and labels
+            if X is None or len(X) == 0 or len(y) == 0:
+                print(f"⚠ Skipping {ticker}: No valid features after preprocessing")
+                continue
+            
             feature_names = current_features  # Store feature names from last ticker
             
             # Train/test split
@@ -421,6 +522,12 @@ class MLPipeline:
         if feature_names:
             self.gb_model.get_feature_importance(feature_names, top_n=10)
         
+        # Train Neural Network for Sentiment
+        print("\n[4/4] Training Neural Network (for sentiment analysis)...")
+        self.nn_model = NeuralNetworkModel(hidden_layers=(100, 50, 25), learning_rate=0.001, max_iter=500)
+        self.nn_model.train(X_train_combined, y_train_combined)
+        self.nn_results = self.nn_model.evaluate(X_test_combined, y_test_combined)
+        
         return True
     
     def save_models(self, model_dir: str = 'ML'):
@@ -432,6 +539,9 @@ class MLPipeline:
         
         if self.gb_model:
             self.gb_model.save(os.path.join(model_dir, 'gradient_boost_model.pkl'))
+        
+        if self.nn_model:
+            self.nn_model.save(os.path.join(model_dir, 'neural_network_model.pkl'))
         
         print(f"✓ Models saved to {model_dir}/")
 

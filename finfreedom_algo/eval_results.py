@@ -18,6 +18,8 @@ if PROJECT_ROOT not in sys.path:
     sys.path.append(PROJECT_ROOT)
 
 from get_stock_data import SP500_TICKERS
+from probabilistic_trading import ProbabilisticPredictor, detect_market_regime
+from decision_maker import ModelDecisionMaker
 
 
 def compute_RSI(df, period=14):
@@ -156,16 +158,21 @@ def prepare_features_for_prediction(df, n_lags=3):
 class LiveStockPredictor:
     """Load trained models and make predictions on live data"""
     
-    def __init__(self, model_dir='ML'):
+    def __init__(self, model_dir='ML', use_decision_maker=True):
         self.model_dir = model_dir
         self.rf_model = None
         self.gb_model = None
+        self.nn_model = None
+        self.prob_predictor = ProbabilisticPredictor(model_dir)
+        self.use_decision_maker = use_decision_maker
+        self.decision_maker = ModelDecisionMaker(model_dir) if use_decision_maker else None
         self.load_models()
     
     def load_models(self):
         """Load pre-trained models"""
         rf_path = os.path.join(self.model_dir, 'random_forest_model.pkl')
         gb_path = os.path.join(self.model_dir, 'gradient_boost_model.pkl')
+        nn_path = os.path.join(self.model_dir, 'neural_network_model.pkl')
         
         try:
             if os.path.exists(rf_path):
@@ -184,11 +191,41 @@ class LiveStockPredictor:
                 print(f"⚠ Gradient Boosting model not found at {gb_path}")
         except Exception as e:
             print(f"✗ Error loading Gradient Boosting: {e}")
+        
+        try:
+            if os.path.exists(nn_path):
+                self.nn_model = joblib.load(nn_path)
+                print(f"✓ Loaded Neural Network model")
+            else:
+                print(f"⚠ Neural Network model not found at {nn_path}")
+        except Exception as e:
+            print(f"✗ Error loading Neural Network: {e}")
     
-    def predict(self, X):
-        """Make ensemble prediction"""
+    def predict(self, X, ticker=None, regime='TRANSITION'):
+        """Make ensemble prediction with neural network and intelligent model selection"""
+        if self.use_decision_maker and self.decision_maker and ticker:
+            # Use decision maker for intelligent model selection
+            predictions, probabilities, model_used, weights = self.decision_maker.predict_with_best_model(
+                X, ticker, regime
+            )
+            
+            # Get individual model predictions for display
+            rf_pred = self.rf_model.predict(X)[0] if self.rf_model is not None else None
+            rf_prob = self.rf_model.predict_proba(X)[:, 1][0] if self.rf_model is not None else None
+            gb_pred = self.gb_model.predict(X)[0] if self.gb_model is not None else None
+            gb_prob = self.gb_model.predict_proba(X)[:, 1][0] if self.gb_model is not None else None
+            nn_pred = self.nn_model.predict(X)[0] if self.nn_model is not None else None
+            nn_prob = self.nn_model.predict_proba(X)[:, 1][0] if self.nn_model is not None else None
+            
+            ensemble_pred = predictions[0] if hasattr(predictions, '__iter__') else predictions
+            ensemble_prob = probabilities[0] if hasattr(probabilities, '__iter__') else probabilities
+            
+            return (rf_pred, rf_prob, gb_pred, gb_prob, nn_pred, nn_prob,
+                    ensemble_pred, ensemble_prob, model_used, weights)
+        
+        # Standard ensemble without decision maker
         if self.rf_model is None or self.gb_model is None:
-            return None, None, None, None
+            return None, None, None, None, None, None, None, None, None, None
         
         # Random Forest prediction
         rf_prob = self.rf_model.predict_proba(X)[:, 1]
@@ -198,26 +235,41 @@ class LiveStockPredictor:
         gb_prob = self.gb_model.predict_proba(X)[:, 1]
         gb_pred = self.gb_model.predict(X)
         
-        # Ensemble (average probabilities)
-        ensemble_prob = (rf_prob + gb_prob) / 2
+        # Neural Network prediction (sentiment)
+        nn_prob = None
+        nn_pred = None
+        if self.nn_model is not None:
+            nn_prob = self.nn_model.predict_proba(X)[:, 1]
+            nn_pred = self.nn_model.predict(X)
+        
+        # Ensemble (average probabilities including neural network)
+        if nn_prob is not None:
+            ensemble_prob = (rf_prob + gb_prob + nn_prob) / 3
+        else:
+            ensemble_prob = (rf_prob + gb_prob) / 2
         ensemble_pred = (ensemble_prob > 0.5).astype(int)
         
-        return rf_pred[0], rf_prob[0], gb_pred[0], gb_prob[0], ensemble_pred[0], ensemble_prob[0]
+        return (rf_pred[0], rf_prob[0], gb_pred[0], gb_prob[0], 
+                nn_pred[0] if nn_pred is not None else None, 
+                nn_prob[0] if nn_prob is not None else None,
+                ensemble_pred[0], ensemble_prob[0],
+                'ensemble', None)
     
-    def get_sentiment(self, probability):
-        """Convert probability to sentiment"""
-        if probability >= 0.7:
-            return "STRONG BUY"
-        elif probability >= 0.6:
-            return "BUY"
-        elif probability >= 0.5:
-            return "WEAK BUY"
-        elif probability >= 0.4:
-            return "WEAK SELL"
-        elif probability >= 0.3:
-            return "SELL"
-        else:
-            return "STRONG SELL"
+    def get_sentiment(self, probability, regime='TRANSITION'):
+        """Convert probability to sentiment using probabilistic trading thresholds"""
+        signal, confidence = self.prob_predictor.regime_adjusted_signal(probability, regime)
+        
+        # Map signal to sentiment string
+        sentiment_map = {
+            'STRONG_BUY': 'STRONG BUY',
+            'BUY': 'BUY',
+            'HOLD': 'HOLD',
+            'NEUTRAL': 'NEUTRAL',
+            'SELL': 'SELL',
+            'STRONG_SELL': 'STRONG SELL'
+        }
+        
+        return sentiment_map.get(signal, 'HOLD')
     
     def analyze_ticker(self, ticker, period='1y'):
         """
@@ -253,11 +305,24 @@ class LiveStockPredictor:
         
         # Make prediction
         print(f"[4/4] Making prediction...")
-        rf_pred, rf_prob, gb_pred, gb_prob, ensemble_pred, ensemble_prob = self.predict(X)
+        
+        # Detect market regime for sentiment adjustment
+        regime = detect_market_regime(df).iloc[-1]
+        
+        (rf_pred, rf_prob, gb_pred, gb_prob, 
+         nn_pred, nn_prob, ensemble_pred, ensemble_prob,
+         model_used, weights) = self.predict(X, ticker, regime)
         
         if ensemble_pred is None:
             print("✗ Prediction failed")
             return None
+        
+        # Display model selection info
+        if self.use_decision_maker and model_used:
+            print(f"✓ Selected Model: {model_used.upper()}")
+            if weights:
+                weight_str = ", ".join([f"{k.upper()}={v*100:.1f}%" for k, v in weights.items()])
+                print(f"  Weights: {weight_str}")
         
         # Get current price and stats
         current_price = float(df['Close'].iloc[-1])
@@ -270,13 +335,17 @@ class LiveStockPredictor:
             'current_price': current_price,
             'price_change_1d': price_change_1d,
             'rsi': rsi,
-            'rf_prediction': int(rf_pred),
-            'rf_probability': float(rf_prob),
-            'gb_prediction': int(gb_pred),
-            'gb_probability': float(gb_prob),
+            'market_regime': regime,
+            'rf_prediction': int(rf_pred) if rf_pred is not None else None,
+            'rf_probability': float(rf_prob) if rf_prob is not None else None,
+            'gb_prediction': int(gb_pred) if gb_pred is not None else None,
+            'gb_probability': float(gb_prob) if gb_prob is not None else None,
+            'nn_prediction': int(nn_pred) if nn_pred is not None else None,
+            'nn_probability': float(nn_prob) if nn_prob is not None else None,
             'ensemble_prediction': int(ensemble_pred),
             'ensemble_probability': float(ensemble_prob),
-            'sentiment': self.get_sentiment(ensemble_prob)
+            'model_used': model_used if model_used else 'ensemble',
+            'sentiment': self.get_sentiment(ensemble_prob, regime)
         }
         
         self.print_result(result)
@@ -292,12 +361,16 @@ class LiveStockPredictor:
         print(f"Current Price:   ${result['current_price']:.2f}")
         print(f"24h Change:      {result['price_change_1d']:.2f}%")
         print(f"RSI:             {result['rsi']:.2f}")
-        print(f"\nModel Predictions (1=UP >=2% in 5 days, 0=DOWN):")
+        print(f"Market Regime:   {result['market_regime']}")
+        print(f"\nModel Predictions (1=UP >=1% in 5 days, 0=DOWN):")
         print(f"  Random Forest:      {result['rf_prediction']} (confidence: {result['rf_probability']*100:.1f}%)")
         print(f"  Gradient Boosting:  {result['gb_prediction']} (confidence: {result['gb_probability']*100:.1f}%)")
+        if result.get('nn_prediction') is not None:
+            print(f"  Neural Network:     {result['nn_prediction']} (confidence: {result['nn_probability']*100:.1f}%)")
         print(f"  Ensemble:           {result['ensemble_prediction']} (confidence: {result['ensemble_probability']*100:.1f}%)")
         print(f"\n{'-'*70}")
-        print(f"SENTIMENT: {result['sentiment']}")
+        print(f"SELECTED MODEL: {result.get('model_used', 'ensemble').upper()}")
+        print(f"SENTIMENT: {result['sentiment']} (Regime-Adjusted)")
         print(f"{'-'*70}\n")
     
     def analyze_portfolio(self, tickers):
@@ -333,10 +406,11 @@ class LiveStockPredictor:
         bullish = [r for r in results_sorted if r['ensemble_prediction'] == 1]
         bearish = [r for r in results_sorted if r['ensemble_prediction'] == 0]
         
-        print(f"BULLISH SIGNALS (Predicted to GO UP >=2%):")
+        print(f"BULLISH SIGNALS (Predicted to GO UP >=1%):")
         if bullish:
             for r in bullish:
-                print(f"  {r['ticker']:6s} | ${r['current_price']:8.2f} | "
+                regime_label = f"[{r.get('market_regime', 'N/A')}]"
+                print(f"  {r['ticker']:6s} {regime_label:12s} | ${r['current_price']:8.2f} | "
                       f"Confidence: {r['ensemble_probability']*100:5.1f}% | {r['sentiment']}")
         else:
             print("  (None)")
@@ -344,7 +418,8 @@ class LiveStockPredictor:
         print(f"\nBEARISH SIGNALS (Predicted to stay flat or go DOWN):")
         if bearish:
             for r in bearish:
-                print(f"  {r['ticker']:6s} | ${r['current_price']:8.2f} | "
+                regime_label = f"[{r.get('market_regime', 'N/A')}]"
+                print(f"  {r['ticker']:6s} {regime_label:12s} | ${r['current_price']:8.2f} | "
                       f"Confidence: {(1-r['ensemble_probability'])*100:5.1f}% | {r['sentiment']}")
         else:
             print("  (None)")
@@ -352,7 +427,7 @@ class LiveStockPredictor:
         print(f"\nTotal: {len(bullish)} BUY signals | {len(bearish)} SELL/HOLD signals")
         print(f"{'='*70}\n")
 
-
+#this function call is for TESITNG ONLY
 def main():
     """Main execution function"""
     # Initialize predictor

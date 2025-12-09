@@ -28,6 +28,7 @@ from probabilistic_trading import (
     ProbabilisticPredictor,
     compute_ATR
 )
+from decision_maker import ModelDecisionMaker
 
 
 def create_lag_features(data, n_lags=3):
@@ -54,7 +55,8 @@ class BacktestEngine:
                  transaction_cost=0.001,
                  slippage=0.0005,
                  stop_loss=0.05,
-                 take_profit=0.10):
+                 take_profit=0.10,
+                 use_decision_maker=True):
         """
         Initialize backtesting engine
         
@@ -66,6 +68,7 @@ class BacktestEngine:
         :param slippage: Slippage as fraction (0.0005 = 0.05%)
         :param stop_loss: Stop loss threshold as fraction (0.05 = 5%)
         :param take_profit: Take profit threshold as fraction (0.10 = 10%)
+        :param use_decision_maker: Use intelligent model selection (default: True)
         """
         self.model_dir = model_dir
         self.data_dir = data_dir
@@ -75,8 +78,10 @@ class BacktestEngine:
         self.slippage = slippage
         self.stop_loss = stop_loss
         self.take_profit = take_profit
+        self.use_decision_maker = use_decision_maker
         
         self.predictor = ProbabilisticPredictor(model_dir)
+        self.decision_maker = ModelDecisionMaker(model_dir) if use_decision_maker else None
         self.scaler = StandardScaler()
     
     def load_models(self):
@@ -109,19 +114,29 @@ class BacktestEngine:
         
         return df_lagged.values, df.index[n_lags:]
     
-    def make_predictions(self, X):
+    def make_predictions(self, X, ticker=None, regime='UNKNOWN'):
         """
-        Make probability-based predictions using probabilistic system
+        Make probability-based predictions using intelligent model selection
         
         :param X: Feature matrix
-        :return: Probabilities and signals
+        :param ticker: Stock ticker for model selection
+        :param regime: Market regime for context-aware selection
+        :return: Probabilities, selected model, and weights
         """
-        probabilities = self.predictor.get_probability_of_gain(X)
-        
-        if probabilities is None:
-            raise ValueError("Models not loaded")
-        
-        return probabilities
+        if self.use_decision_maker and ticker and self.decision_maker:
+            # Use intelligent model selection
+            predictions, probabilities, model_used, weights = self.decision_maker.predict_with_best_model(
+                X, ticker, regime
+            )
+            return probabilities, model_used, weights
+        else:
+            # Use standard ensemble
+            probabilities = self.predictor.get_probability_of_gain(X)
+            
+            if probabilities is None:
+                raise ValueError("Models not loaded")
+            
+            return probabilities, 'ensemble', None
     
     def calculate_future_returns(self, df, indices, horizon=5):
         """
@@ -186,15 +201,35 @@ class BacktestEngine:
         split_idx = int(len(X) * train_split)
         X_test = X[split_idx:]
         test_indices = list(valid_indices[split_idx:])
+        regimes = df['Regime'].iloc[split_idx:].values
         
         print(f"+ Testing on {len(X_test)} samples ({100*(1-train_split):.0f}% of data)")
         
-        # Make probability predictions
-        probabilities = self.make_predictions(X_test)
+        # Make probability predictions with decision maker
+        if self.use_decision_maker and self.decision_maker:
+            probabilities = []
+            models_used = []
+            
+            for i in range(len(X_test)):
+                regime = regimes[i] if i < len(regimes) else 'UNKNOWN'
+                prob, model_used, weights = self.make_predictions(
+                    X_test[i:i+1], ticker, regime
+                )
+                probabilities.append(prob[0] if hasattr(prob, '__iter__') else prob)
+                models_used.append(model_used)
+            
+            probabilities = np.array(probabilities)
+            print(f"+ Using intelligent model selection (Decision Maker)")
+            print(f"  Models used: RF={models_used.count('rf')}, GB={models_used.count('gb')}, "
+                  f"NN={models_used.count('nn')}, Ensemble={models_used.count('ensemble')}")
+        else:
+            probabilities, model_used, weights = self.make_predictions(X_test, ticker)
+            models_used = [model_used] * len(probabilities)
+            print(f"+ Using standard ensemble prediction")
         
         # Simulate trading with regime awareness
         trades = self.simulate_trades_probabilistic(
-            df, test_indices, probabilities
+            df, test_indices, probabilities, ticker, models_used
         )
         
         # Calculate metrics
@@ -210,14 +245,16 @@ class BacktestEngine:
             'probabilities': probabilities
         }
     
-    def simulate_trades_probabilistic(self, df, indices, probabilities):
+    def simulate_trades_probabilistic(self, df, indices, probabilities, ticker=None, models_used=None):
         """
         Simulate trading based on probabilistic signals with regime detection
-        Includes stop loss, take profit, and transaction costs
+        Includes stop loss, take profit, transaction costs, and model performance tracking
         
         :param df: Full DataFrame with Regime column
         :param indices: Test period indices
         :param probabilities: Prediction probabilities (0-1)
+        :param ticker: Stock ticker for performance tracking
+        :param models_used: List of models used for each prediction
         :return: List of trade dictionaries
         """
         trades = []
@@ -227,6 +264,9 @@ class BacktestEngine:
         min_len = min(len(indices), len(probabilities))
         indices = indices[:min_len]
         probabilities = probabilities[:min_len]
+        
+        if models_used:
+            models_used = models_used[:min_len]
         
         for i, idx in enumerate(indices):
             prob = probabilities[i]
@@ -324,6 +364,17 @@ class BacktestEngine:
                         exit_price = current_price
                         exit_day = day
             
+            # Determine actual outcome for model performance tracking
+            actual_outcome = 1 if position_return > 0 else 0
+            predicted_outcome = 1 if signal in ['BUY', 'STRONG_BUY'] else 0
+            model_used = models_used[i] if models_used and i < len(models_used) else 'unknown'
+            
+            # Update decision maker with actual outcome
+            if self.use_decision_maker and self.decision_maker and ticker:
+                self.decision_maker.update_performance(
+                    ticker, model_used, regime, predicted_outcome, actual_outcome
+                )
+            
             trade = {
                 'date': df.index[idx_pos] if idx_pos < len(df.index) else idx_pos,
                 'entry_price': entry_price,
@@ -334,7 +385,10 @@ class BacktestEngine:
                 'signal': signal,
                 'position_return': position_return,
                 'exit_reason': exit_reason,
-                'hold_days': exit_day
+                'hold_days': exit_day,
+                'model_used': model_used,
+                'actual_outcome': actual_outcome,
+                'predicted_outcome': predicted_outcome
             }
             
             trades.append(trade)
@@ -464,9 +518,18 @@ class BacktestEngine:
         portfolio_metrics = self.calculate_portfolio_metrics(results)
         self.print_portfolio_summary(portfolio_metrics, results)
         
+        # Save decision maker history
+        if self.use_decision_maker and self.decision_maker:
+            self.decision_maker.save_history()
+            print("\n" + "="*70)
+            print("MODEL SELECTION PERFORMANCE")
+            print("="*70)
+            self.decision_maker.print_performance_report()
+        
         return {
             'individual_results': results,
-            'portfolio_metrics': portfolio_metrics
+            'portfolio_metrics': portfolio_metrics,
+            'decision_maker': self.decision_maker if self.use_decision_maker else None
         }
     
     def calculate_portfolio_metrics(self, results):
@@ -568,14 +631,15 @@ def main():
         'TSLA', 'NVDA', 'JPM', 'BAC', 'V'
     ]
     
-    # Initialize backtest engine with probabilistic system
+    # Initialize backtest engine with decision maker and neural network
     engine = BacktestEngine(
         initial_capital=100000.0,
         position_size=0.1,  # 10% per position
         transaction_cost=0.001,  # 0.1% transaction cost
         slippage=0.0005,  # 0.05% slippage
         stop_loss=0.02,  # 5% stop loss
-        take_profit=0.10  # 10% take profit
+        take_profit=0.10,  # 10% take profit
+        use_decision_maker=True  # Enable intelligent model selection
     )
     
     # Run portfolio backtest (now using probabilistic signals and regime detection)
