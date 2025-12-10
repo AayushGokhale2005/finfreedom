@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routes import stocks, auth
+from app.routes import auth
+from app.routes import stocks_v2 as stocks  # Use new integrated routes
 import os
 from dotenv import load_dotenv
 
@@ -8,8 +9,8 @@ load_dotenv()
 
 app = FastAPI(
     title="FinFreedom API",
-    description="Stock analysis and recommendation API powered by Yahoo Finance",
-    version="1.0.0"
+    description="AI-powered stock analysis API with ML predictions and Firestore",
+    version="2.0.0"
 )
 
 # Configure CORS
@@ -25,7 +26,7 @@ app.add_middleware(
 
 # Include routers
 app.include_router(auth.router, prefix="/api", tags=["Authentication"])
-app.include_router(stocks.router, prefix="/api", tags=["Stocks"])
+app.include_router(stocks.router, prefix="/api", tags=["Stocks & AI Predictions"])
 
 @app.get("/")
 async def root():
@@ -47,6 +48,19 @@ async def cache_stats():
 
 if __name__ == "__main__":
     import uvicorn
+    import sys
+    from pathlib import Path
+    
+    # Ensure we're in the backend directory
+    backend_dir = Path(__file__).parent
+    os.chdir(backend_dir)
+    
     host = os.getenv("API_HOST", "0.0.0.0")
     port = int(os.getenv("API_PORT", 8000))
-    uvicorn.run("main:app", host=host, port=port, reload=False)
+    
+    print(f"🚀 Starting FinFreedom API server on {host}:{port}")
+    print(f"📁 Working directory: {os.getcwd()}")
+    
+    # Use the app object directly instead of string reference
+    uvicorn.run(app, host=host, port=port, reload=False)
+

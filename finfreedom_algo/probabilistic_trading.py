@@ -105,7 +105,11 @@ class ProbabilisticPredictor:
     Supports probability-based trading rules and regime-specific strategies
     """
     
-    def __init__(self, model_dir='ML'):
+    def __init__(self, model_dir=None):
+        if model_dir is None:
+            # Use absolute path based on this script's location
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            model_dir = os.path.join(script_dir, 'ML')
         self.model_dir = model_dir
         self.rf_model = None
         self.gb_model = None

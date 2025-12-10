@@ -13,7 +13,11 @@ from sklearn.preprocessing import StandardScaler
 class ModelPredictor:
     """Load and use trained models for predictions"""
     
-    def __init__(self, model_dir: str = 'ML', lookback_period: int = 60):
+    def __init__(self, model_dir: str = None, lookback_period: int = 60):
+        if model_dir is None:
+            # Use absolute path based on this script's location
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            model_dir = script_dir
         self.model_dir = model_dir
         self.lookback_period = lookback_period
         self.rf_model = None

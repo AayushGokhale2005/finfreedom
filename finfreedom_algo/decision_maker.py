@@ -24,9 +24,19 @@ class ModelDecisionMaker:
     4. Dynamic ensemble weighting
     """
     
-    def __init__(self, model_dir='ML', history_file='model_performance_history.csv'):
+    def __init__(self, model_dir=None, history_file='model_performance_history.csv'):
+        if model_dir is None:
+            # Use absolute path based on this script's location
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            model_dir = os.path.join(script_dir, 'ML')
         self.model_dir = model_dir
+        
+        # Make history file path absolute too
+        if not os.path.isabs(history_file):
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            history_file = os.path.join(script_dir, history_file)
         self.history_file = history_file
+        
         self.rf_model = None
         self.gb_model = None
         self.nn_model = None

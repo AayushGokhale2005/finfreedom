@@ -151,7 +151,9 @@ def save_features_to_csv(ticker:str):
         
         featured_data = calculate_all_features(data, ticker)
         
-        foldername = 'training_data'
+        # Use absolute path based on this script's location
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        foldername = os.path.join(script_dir, 'training_data')
         filename = f'{ticker}_historical_data.csv'
         fullpath = os.path.join(foldername, filename)
         
@@ -177,4 +179,9 @@ def process_all_tickers(tickers:list):
         save_features_to_csv(ticker)
     print(" All tickers processed!")
 
-process_all_tickers(SP500_TICKERS)
+# Commented out - don't run at import time
+# process_all_tickers(SP500_TICKERS)
+
+if __name__ == "__main__":
+    # Only run when script is executed directly
+    process_all_tickers(SP500_TICKERS)

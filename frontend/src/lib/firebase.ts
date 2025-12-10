@@ -5,13 +5,15 @@ import { getFirestore } from 'firebase/firestore';
 // Your Firebase configuration
 // TODO: Replace these with your actual Firebase config values
 const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "your-api-key",
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "your-auth-domain",
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "your-project-id",
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "your-storage-bucket",
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "your-messaging-sender-id",
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "your-app-id"
+  apiKey: "AIzaSyCybr7bFA4d1AhJSFtD6Ha3nSLbyVdWoEE",
+  authDomain: "finfreedom-8a6c0.firebaseapp.com",
+  projectId: "finfreedom-8a6c0",
+  storageBucket: "finfreedom-8a6c0.firebasestorage.app",
+  messagingSenderId: "230871844684",
+  appId: "1:230871844684:web:eccbf6c3ded91996e2f1e9",
+  measurementId: "G-HJ7CPZ3XTL"
 };
+
 
 // Initialize Firebase
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];

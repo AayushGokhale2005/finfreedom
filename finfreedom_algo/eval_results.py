@@ -158,7 +158,11 @@ def prepare_features_for_prediction(df, n_lags=3):
 class LiveStockPredictor:
     """Load trained models and make predictions on live data"""
     
-    def __init__(self, model_dir='ML', use_decision_maker=True):
+    def __init__(self, model_dir=None, use_decision_maker=True):
+        if model_dir is None:
+            # Use absolute path based on this script's location
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            model_dir = os.path.join(script_dir, 'ML')
         self.model_dir = model_dir
         self.rf_model = None
         self.gb_model = None

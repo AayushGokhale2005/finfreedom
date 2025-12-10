@@ -12,12 +12,15 @@ from get_stock_data import SP500_TICKERS as stocks
 
 #import the dataset for ticker
 def get_ticker_data(ticker:str):
-    foldername = 'training_data'
+    # Get the directory where this file is located
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    foldername = os.path.join(script_dir, 'training_data')
     filename = f'{ticker}_historical_data.csv'
-    fullpath = os.path.join(foldername,filename)
+    fullpath = os.path.join(foldername, filename)
     df = pd.read_csv(fullpath)
     df = df.drop(index=0)
     return df
-    
-get_ticker_data('AAPL')
-print(stocks)
+
+# Commented out - these were running at import time
+# get_ticker_data('AAPL')
+# print(stocks)

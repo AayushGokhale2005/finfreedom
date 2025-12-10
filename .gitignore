@@ -1,2 +1,29 @@
-
+./mainvenv/
 ./finfreedom_algo/venv
+
+# Environment variables
+.env
+*.env.local
+
+# Firebase credentials (NEVER commit these!)
+**/firebase-service-account.json
+**/firebase-admin-credentials.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

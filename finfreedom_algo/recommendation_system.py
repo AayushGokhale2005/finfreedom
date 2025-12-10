@@ -55,7 +55,9 @@ class StockRecommendationSystem:
         :return: Latest row as Series or None if error
         '''
         try:
-            foldername = 'training_data'
+            # Use absolute path based on this script's location
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            foldername = os.path.join(script_dir, 'training_data')
             filename = f'{ticker}_historical_data.csv'
             fullpath = os.path.join(foldername, filename)
             

@@ -14,11 +14,16 @@ REQUIRED_NUMERIC_COLS = [
 ]
 
 
-def load_and_clean_dataset(ticker: str, data_path: str = 'training_data') -> pd.DataFrame:
+def load_and_clean_dataset(ticker: str, data_path: str = None) -> pd.DataFrame:
     """
     Load a ticker CSV, ensure required numeric columns exist (adding NaNs if missing),
     convert to numeric, drop NA rows, and return a clean DataFrame.
     """
+    if data_path is None:
+        # Use absolute path based on this script's location
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        data_path = os.path.join(script_dir, 'training_data')
+    
     filepath = os.path.join(data_path, f"{ticker}_historical_data.csv")
     df = pd.read_csv(filepath)
 

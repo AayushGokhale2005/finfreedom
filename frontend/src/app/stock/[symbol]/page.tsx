@@ -32,10 +32,10 @@ export default function StockPage({ params }: StockPageProps) {
       setLoading(true);
       setError(null);
 
-      // Fetch stock info and recommendations
+      // Fetch stock info and recommendation
       const [infoRes, recRes] = await Promise.all([
-        axios.get(`${API_URL}/api/viewstock/${symbol}`),
-        axios.get(`${API_URL}/api/stocks/${symbol}/recommendations`)
+        axios.get(`${API_URL}/api/stocks/${symbol}`),
+        axios.get(`${API_URL}/api/stocks/${symbol}/recommendation`)
       ]);
 
       setStockInfo(infoRes.data);

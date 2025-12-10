@@ -58,7 +58,7 @@ export default function DashboardPage() {
         const firstStock = response.data[0];
         try {
           const recResponse = await axios.get(
-            `${API_URL}/api/stocks/${firstStock.symbol}/recommendations`
+            `${API_URL}/api/stocks/${firstStock.symbol}/recommendation`
           );
           // Add recommendation data to the first result
           if (recResponse.data) {
