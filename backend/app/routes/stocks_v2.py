@@ -85,7 +85,7 @@ async def search_stocks(
                         'symbol': symbol,
                         'name': stock_info.get('name', symbol),
                         'price': stock_info.get('current_price', 0),
-                        'change_percent': stock_info.get('change_percent', 0)
+                        'change': stock_info.get('change_percent', 0)
                     })
             except:
                 continue
@@ -123,7 +123,7 @@ async def get_trending_stocks():
                                 'symbol': item['ticker'],
                                 'name': stock_info.get('name', item['ticker']),
                                 'price': stock_info.get('current_price', 0),
-                                'change_percent': stock_info.get('change_percent', 0)
+                                'change': stock_info.get('change_percent', 0)
                             })
                     except:
                         continue

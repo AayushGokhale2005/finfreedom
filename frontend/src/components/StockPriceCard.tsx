@@ -9,6 +9,7 @@ interface StockPriceCardProps {
   priceChange?: number;
   priceChangePercent?: number;
   recommendation?: 'BUY' | 'SELL' | 'HOLD';
+  sentiment?: 'STRONG_BUY' | 'BUY' | 'HOLD' | 'SELL' | 'STRONG_SELL';
   confidence?: number;
   signalBreakdown?: Record<string, { signal: string; value?: number }>;
   compact?: boolean;
@@ -20,6 +21,7 @@ export default function StockPriceCard({
   priceChange,
   priceChangePercent = 0,
   recommendation = 'HOLD',
+  sentiment = 'HOLD',
   confidence = 0.5,
   signalBreakdown,
   compact = false,
@@ -31,6 +33,14 @@ export default function StockPriceCard({
     HOLD: 'bg-gray-800 text-gray-300',
   };
 
+  const sentimentColors = {
+    STRONG_BUY: 'bg-green-900/80 text-green-200 border border-green-500/50',
+    BUY: 'bg-green-900/60 text-green-300 border border-green-500/30',
+    HOLD: 'bg-gray-800 text-gray-300 border border-gray-600',
+    SELL: 'bg-red-900/60 text-red-300 border border-red-500/30',
+    STRONG_SELL: 'bg-red-900/80 text-red-200 border border-red-500/50',
+  };
+
   if (compact) {
     // Compact horizontal layout for tickers/headers
     return (
@@ -39,8 +49,8 @@ export default function StockPriceCard({
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-1">
               <h4 className="font-bold text-white">{ticker}</h4>
-              <span className={`px-2 py-0.5 rounded text-xs font-semibold ${recommendationColors[recommendation]}`}>
-                {recommendation}
+              <span className={`px-2 py-0.5 rounded text-xs font-semibold ${sentimentColors[sentiment]}`}>
+                {sentiment.replace('_', ' ')}
               </span>
             </div>
             <p className="text-lg font-semibold text-white">${price.toFixed(2)}</p>
@@ -65,13 +75,11 @@ export default function StockPriceCard({
         <div className="flex justify-between items-start mb-4">
           <div>
             <h3 className="font-bold text-2xl text-white">{ticker}</h3>
-            <span
-              className={`inline-block mt-2 px-3 py-1 rounded-full text-sm font-semibold ${
-                recommendationColors[recommendation]
-              }`}
-            >
-              {recommendation}
-            </span>
+            <div className="flex gap-2 mt-2">
+              <span className={`px-3 py-1 rounded-full text-sm font-semibold ${sentimentColors[sentiment]}`}>
+                {sentiment.replace('_', ' ')}
+              </span>
+            </div>
           </div>
           {priceChangePercent !== 0 && (
             <div className={`text-right ${isPositive ? 'text-green-400' : 'text-red-400'}`}>
@@ -92,7 +100,7 @@ export default function StockPriceCard({
         <div className="bg-gradient-to-r from-blue-900 to-blue-800 rounded-lg p-4 mb-4">
           <p className="text-gray-400 text-sm font-medium mb-1">Current Price</p>
           <p className="text-4xl font-bold text-white">${price.toFixed(2)}</p>
-          <p className="text-xs text-gray-500 mt-2">Last updated from market data</p>
+          <p className="text-xs text-gray-500 mt-2">Live market data</p>
         </div>
 
         {/* Metrics */}
@@ -108,9 +116,9 @@ export default function StockPriceCard({
             <div className="mt-2 w-full bg-gray-700 rounded-full h-2">
               <div
                 className={`h-2 rounded-full transition-all ${
-                  recommendation === 'BUY'
+                  sentiment === 'BUY' || sentiment === 'STRONG_BUY'
                     ? 'bg-green-500'
-                    : recommendation === 'SELL'
+                    : sentiment === 'SELL' || sentiment === 'STRONG_SELL'
                     ? 'bg-red-500'
                     : 'bg-blue-500'
                 }`}

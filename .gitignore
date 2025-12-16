@@ -1,5 +1,8 @@
 ./mainvenv/
 ./finfreedom_algo/venv
+./finfreedom_algo/data/
+./finfreedom_algo/datasets/
+./finfreedom_algo/training_data/
 
 # Environment variables
 .env

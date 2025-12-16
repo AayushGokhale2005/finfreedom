@@ -126,7 +126,19 @@ def get_sp500_by_sector(sector: str) -> list:
 
 
 def search_sp500_tickers(query: str, limit: int = 10) -> list:
-    """Search S&P 500 tickers"""
+    """Search S&P 500 tickers using linear hash index for O(1) performance"""
+    from app.services.search_index import search_index_manager
+    
     query = query.upper()
+    
+    # Use indexed search if index is initialized
+    try:
+        results = search_index_manager.search(query, limit)
+        if results:
+            return [item['ticker'] for item in results]
+    except:
+        pass
+    
+    # Fallback to simple search if index not ready
     matches = [t for t in SP500_TICKERS if query in t]
     return matches[:limit]
