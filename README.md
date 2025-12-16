@@ -66,12 +66,12 @@ A full-stack stock analysis platform combining a Next.js frontend with a FastAPI
   npm test
   ```
 
-## Useful References
-- Backend API details and endpoints: [backend/README.md](backend/README.md)
-- Frontend setup and usage: [frontend/SETUP.md](frontend/SETUP.md), [frontend/COMPLETE.md](frontend/COMPLETE.md)
-- Verification and run instructions: [RUN_VERIFICATION.md](RUN_VERIFICATION.md), [RATE_LIMIT_TROUBLESHOOTING.md](RATE_LIMIT_TROUBLESHOOTING.md)
 
 ## Next Steps
 - Integrate additional ML models or improve recommendation logic.
 - Add caching, database storage, and watchlists.
 - Expand test coverage for routes, services, and frontend components.
+
+
+## 🎥 Demo
+[Click to watch the demo]([https://www.youtube.com/watch?v=XXXX](https://youtu.be/13N8JNs2mHA))
